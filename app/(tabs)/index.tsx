@@ -1,16 +1,17 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import { useEffect, useRef, useState } from 'react';
-import { ImageSourcePropType, StyleSheet, View } from 'react-native';
+import { ImageSourcePropType, View, StyleSheet, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { captureRef } from 'react-native-view-shot';
+import domtoimage from 'dom-to-image';
 
 import Button from '@/components/Button';
-import CircleButton from '@/components/CircleButton';
-import EmojiList from '@/components/EmojiList';
-import EmojiPicker from '@/components/EmojiPicker';
-import IconButton from '@/components/IconButton';
 import ImageViewer from '@/components/ImageViewer';
+import IconButton from '@/components/IconButton';
+import CircleButton from '@/components/CircleButton';
+import EmojiPicker from '@/components/EmojiPicker';
+import EmojiList from '@/components/EmojiList';
 import EmojiSticker from '@/components/EmojiSticker';
 
 const PlaceholderImage = require('@/assets/images/background-image.png');
@@ -20,15 +21,15 @@ export default function Index() {
   const [showAppOptions, setShowAppOptions] = useState<boolean>(false);
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [pickedEmoji, setPickedEmoji] = useState<ImageSourcePropType | undefined>(undefined);
-
   const [permissionResponse, requestPermission] = MediaLibrary.usePermissions();
+
   const imageRef = useRef<View>(null);
 
   useEffect(() => {
     if (!permissionResponse?.granted) {
       requestPermission();
     }
-  }, []);
+  }, [permissionResponse, requestPermission]);
 
   const pickImageAsync = async () => {
     let result = await ImagePicker.launchImageLibraryAsync({
@@ -59,27 +60,44 @@ export default function Index() {
   };
 
   const onSaveImageAsync = async () => {
-    try {
-      if (!permissionResponse?.granted) {
-        alert("Permission required to save images.");
-        return;
+    if (!imageRef.current) {
+      console.log('imageRef is null');
+      return;
+    }
+
+    if (Platform.OS !== 'web') {
+      try {
+        if (!permissionResponse?.granted) {
+          alert('Permission required to save images.');
+          return;
+        }
+
+        const localUri = await captureRef(imageRef.current, {
+          height: 440,
+          quality: 1,
+          format: 'png',
+        });
+
+        await MediaLibrary.saveToLibraryAsync(localUri);
+        alert('Saved!');
+      } catch (e) {
+        console.log('Error saving image (native):', e);
       }
+    } else {
+      try {
+        const dataUrl = await domtoimage.toJpeg(imageRef.current as any, {
+          quality: 0.95,
+          width: 320,
+          height: 440,
+        });
 
-      if (!imageRef.current) {
-        console.log("imageRef is null");
-        return;
+        const link = document.createElement('a');
+        link.download = 'sticker-smash.jpeg';
+        link.href = dataUrl;
+        link.click();
+      } catch (e) {
+        console.log('Error saving image (web):', e);
       }
-
-      const localUri = await captureRef(imageRef.current, {
-        height: 440,
-        quality: 1,
-        format: "png",
-      });
-
-      await MediaLibrary.saveToLibraryAsync(localUri);
-      alert("Saved!");
-    } catch (e) {
-      console.log("Error saving image:", e);
     }
   };
 
@@ -92,7 +110,9 @@ export default function Index() {
           style={styles.captureArea}
         >
           <ImageViewer imgSource={PlaceholderImage} selectedImage={selectedImage} />
-          {pickedEmoji && <EmojiSticker imageSize={40} stickerSource={pickedEmoji} />}
+          {pickedEmoji && (
+            <EmojiSticker imageSize={40} stickerSource={pickedEmoji} />
+          )}
         </View>
       </View>
 
@@ -126,6 +146,8 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   captureArea: {
     width: 320,
@@ -133,6 +155,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   footerContainer: {
     flex: 1 / 3,
